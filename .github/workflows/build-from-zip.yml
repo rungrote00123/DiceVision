@@ -1,43 +1,70 @@
-name: Build DiceVision from ZIP
+
+name: Build DiceVision 3.0.0 PRO
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'DiceVision_Ultimate_2.1.0.zip'
+      - 'DiceVision_SicBo_3.0.0_PRO_GITHUB_FIXED.zip'
       - '.github/workflows/build-from-zip.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Extract project ZIP
         run: |
-          mkdir -p source
-          unzip -q DiceVision_Ultimate_2.1.0.zip -d source
+          ZIP_FILE="DiceVision_SicBo_3.0.0_PRO_GITHUB_FIXED.zip"
 
-      - name: Install Android SDK
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found: $ZIP_FILE"
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+      - name: Locate Android project
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          GRADLEW=$(find extracted -name gradlew -type f | head -n 1)
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: gradlew not found in ZIP"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Build APK
-        run: gradle -p source :app:assembleDebug
+        run: |
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
 
-      - uses: actions/upload-artifact@v4
+      - name: Verify APK
+        run: |
+          find "$PROJECT_DIR" -path "*/build/outputs/apk/debug/*.apk" -type f
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
         with:
-          name: DiceVision-APK
-          path: source/app/build/outputs/apk/debug/*.apk
+          name: DiceVision-3.0.0-PRO-APK
+          path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
