@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -24,47 +25,87 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
 
-      - name: Extract project ZIP
+          if [ -z "$SDK" ]; then
+            echo "ERROR: Android SDK not found"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Find project ZIP
+        id: zip
         run: |
           ZIP_FILE="DiceVision_SicBo_3.0.0_PRO_GITHUB_FIXED.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found: $ZIP_FILE"
+            echo "ERROR: ไม่พบไฟล์ $ZIP_FILE ใน Repository"
             exit 1
           fi
 
+          echo "file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Extract project ZIP
+        run: |
           mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
+          unzip -q "${{ steps.zip.outputs.file }}" -d extracted
 
       - name: Locate Android project
         run: |
-          GRADLEW=$(find extracted -name gradlew -type f | head -n 1)
+          GRADLEW="$(find extracted -type f -name gradlew | head -n 1)"
 
           if [ -z "$GRADLEW" ]; then
-            echo "ERROR: gradlew not found in ZIP"
+            echo "ERROR: ไม่พบไฟล์ gradlew ใน ZIP"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$GRADLEW")
+          PROJECT_DIR="$(dirname "$GRADLEW")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "พบโปรเจกต์ที่: $PROJECT_DIR"
 
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Verify APK
         run: |
-          find "$PROJECT_DIR" -path "*/build/outputs/apk/debug/*.apk" -type f
+          APK="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' | head -n 1)"
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: ไม่พบไฟล์ APK"
+            exit 1
+          fi
+
+          echo "พบ APK: $APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
           name: DiceVision-3.0.0-PRO-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
+          retention-days: 14
