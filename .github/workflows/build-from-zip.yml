@@ -50,6 +50,26 @@ jobs:
           test -f source/settings.gradle.kts
           test -f source/app/build.gradle.kts
 
+      - name: Fix OpenCV color conversion constant
+        shell: bash
+        run: |
+          FILE="source/app/src/main/java/com/example/dicevision/MainActivity.kt"
+
+          if [[ ! -f "$FILE" ]]; then
+            echo "ERROR: MainActivity.kt not found."
+            find source -name MainActivity.kt
+            exit 1
+          fi
+
+          sed -i 's/COLOR_RGBA2HSV/COLOR_RGB2HSV/g' "$FILE"
+
+          if grep -n "COLOR_RGBA2HSV" "$FILE"; then
+            echo "ERROR: OpenCV constant was not replaced."
+            exit 1
+          fi
+
+          grep -n "COLOR_RGB2HSV" "$FILE"
+
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -73,12 +93,14 @@ jobs:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
       - name: Build debug APK
+        shell: bash
         run: |
           gradle -p source --no-daemon --stacktrace clean :app:assembleDebug
 
       - name: Verify APK
         run: |
           test -s source/app/build/outputs/apk/debug/app-debug.apk
+          echo "APK BUILD SUCCESSFUL"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
